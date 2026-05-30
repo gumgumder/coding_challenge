@@ -1,0 +1,16 @@
+[project]
+name = "lead-scoring-challenge"
+version = "0.1.0"
+description = "Lead scoring pipeline — debugging challenge"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
