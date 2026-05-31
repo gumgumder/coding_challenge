@@ -20,20 +20,20 @@ MEDIUM_PRIORITY_THRESHOLD = 50
 
 INDUSTRY_SCORES: dict[str, int] = {
     "construction": 25,
-    "real_estate": 20,   # BUG 6: key uses underscore; normalized leads have "real estate" (space)
+    "real estate": 20,   
     "finance": 15,
 }
 
 SOURCE_SCORES: dict[str, int] = {
-    "referral": 15,   # BUG 7: should be 20
+    "referral": 20, # bug wrong config value   
     "inbound": 15,
     "outbound": 5,
 }
 
 _PRIORITY_RANK: dict[str, int] = {
-    "high": 2,     # BUG 10: should be 0 — high priority must sort first (lowest rank)
+    "high": 0,     # bu wrong order
     "medium": 1,
-    "low": 0,      # BUG 10: should be 2
+    "low": 2,      
 }
 
 # ---------------------------------------------------------------------------
@@ -43,13 +43,13 @@ _PRIORITY_RANK: dict[str, int] = {
 
 def normalize_lead(raw_lead: dict[str, Any]) -> dict[str, Any]:
     """Return a normalised lead dictionary with coerced types and safe defaults."""
-    lead = raw_lead          # BUG 1: should be raw_lead.copy() — mutates caller's dict
+    lead = raw_lead.copy() # bug: dont work on input values directly         
 
     lead["company"] = str(lead.get("company") or "Unknown")
 
     employees = lead.get("employees")
     try:
-        lead["employees"] = int(employees) if employees is not None else 0
+        lead["employees"] = int(employees) if employees is not None else 0 # 0 or None?
     except (ValueError, TypeError):
         lead["employees"] = 0
 
@@ -74,8 +74,7 @@ def normalize_lead(raw_lead: dict[str, Any]) -> dict[str, Any]:
     raw_date = lead.get("last_activity_date")
     if raw_date and isinstance(raw_date, str):
         try:
-            # BUG 2: uses "/" separators; dates arrive as "YYYY-MM-DD" with "-"
-            lead["last_activity_date"] = datetime.strptime(raw_date, "%Y/%m/%d").date()
+            lead["last_activity_date"] = datetime.strptime(raw_date, "%Y-%m-%d").date()
         except (ValueError, TypeError):
             lead["last_activity_date"] = None
     elif isinstance(raw_date, date):
@@ -99,7 +98,9 @@ def _score_demo(lead: dict[str, Any]) -> tuple[int, list[str]]:
 
 def _score_employees(lead: dict[str, Any]) -> tuple[int, list[str]]:
     n: int = lead.get("employees", 0)
-    if 1 <= n < 10:          # BUG 3: should be <= 10; n == 10 falls through to no match
+    if n is None or n <= 0:
+        return 0, []
+    if 1 <= n <= 10:         #bug off by 1 
         return 5, ["Company size: 1–10 employees (+5)"]
     if 11 <= n <= 50:
         return 10, ["Company size: 11–50 employees (+10)"]
@@ -112,11 +113,11 @@ def _score_employees(lead: dict[str, Any]) -> tuple[int, list[str]]:
 
 def _score_revenue(lead: dict[str, Any]) -> tuple[int, list[str]]:
     revenue: float | None = lead.get("annual_revenue")
-    if revenue is None:
+    if revenue is None or revenue < 0: # bug catch negatives
         return 0, []
     if revenue < 100_000:
         return 5, ["Annual revenue < $100K (+5)"]
-    if revenue > 100_000 and revenue < 1_000_000:   # BUG 4: should be >= 100_000; exact $100K scores 0
+    if revenue >= 100_000 and revenue < 1_000_000:   # off by 1 
         return 15, ["Annual revenue $100K–$999K (+15)"]
     if revenue >= 1_000_000:
         return 25, ["Annual revenue $1M+ (+25)"]
@@ -126,10 +127,8 @@ def _score_revenue(lead: dict[str, Any]) -> tuple[int, list[str]]:
 def _score_industry(lead: dict[str, Any]) -> tuple[int, list[str]]:
     industry: str | None = lead.get("industry")
     if not industry:
-        return 0, []
-    if industry == "construction":
-        return 20, [f"Target industry: {industry} (+20)"]   # BUG 5: should use INDUSTRY_SCORES["construction"] = 25
-    points = INDUSTRY_SCORES.get(industry, 0)               # BUG 6 bites here: "real estate" not in dict
+        return 0, [] 
+    points = INDUSTRY_SCORES.get(industry, 0)               
     if points:
         return points, [f"Target industry: {industry} (+{points})"]
     return 0, []
@@ -150,9 +149,9 @@ def _score_activity(lead: dict[str, Any]) -> tuple[int, list[str]]:
     if not activity_date:
         return 0, []
     days_ago = (date.today() - activity_date).days
-    if days_ago > 7:        # BUG 8: inverted — should be <= 7 to award +15 for recent activity
+    if days_ago <= 7:      # bug smaller than 7 days  
         return 15, ["Very recent activity — within 7 days (+15)"]
-    if days_ago <= 30:
+    if days_ago > 7 and days_ago <= 30:
         return 10, ["Recent activity — within 30 days (+10)"]
     return 0, []
 
@@ -182,7 +181,7 @@ def calculate_score(lead: dict[str, Any]) -> tuple[int, list[str]]:
 
 def assign_priority(score: int) -> str:
     """Map a numeric score to a named priority tier."""
-    if score > HIGH_PRIORITY_THRESHOLD:   # BUG 9: should be >= ; score of exactly 80 → "medium"
+    if score >= HIGH_PRIORITY_THRESHOLD:  # bug off by 1 
         return "high"
     if score >= MEDIUM_PRIORITY_THRESHOLD:
         return "medium"
@@ -201,7 +200,7 @@ def process_lead(raw_lead: dict[str, Any]) -> dict[str, Any]:
     priority = assign_priority(score)
     return {
         "company": lead["company"],
-        "lead_score": score,      # BUG 11: key should be "score", not "lead_score"
+        "score": score,      # bug key naming
         "priority": priority,
         "reasons": reasons,
     }
@@ -214,13 +213,13 @@ def process_leads(raw_leads: list[dict[str, Any]]) -> list[dict[str, Any]]:
     Sorted by: priority (high → medium → low), then score descending within
     each tier.
     """
-    raw_leads.sort(key=lambda x: str(x.get("company", "")))   # BUG 12: sorts caller's list in-place
+    raw_leads.sort(key=lambda x: str(x.get("score", "")))   
 
     results = [process_lead(lead) for lead in raw_leads]
     results.sort(
         key=lambda x: (
             _PRIORITY_RANK.get(x["priority"], 99),
-            x.get("lead_score", 0),   # BUG 13: ascending order; should be negated for descending
+            -x.get("score", 0),   # bug ordering desc within priority
         )
     )
     return results
